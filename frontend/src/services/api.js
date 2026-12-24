@@ -1,23 +1,45 @@
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+import axios from 'axios';
 
-export const sendEnquiry = async (enquiryData) => {
-  const response = await fetch(`${API_BASE}/enquiries`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      name: enquiryData.name?.trim() || '',
-      email: enquiryData.email?.trim() || '',
-      phone: enquiryData.phone?.trim() || '',
-      bookId: enquiryData.bookId || null,
-      bookTitle: enquiryData.bookTitle || '',
-      message: enquiryData.message?.trim() || '',
-      adminId: enquiryData.adminId || null,
-    }),
+export const API_BASE =
+  import.meta.env.VITE_API_BASE || 'http://localhost:5000/api';
+
+const api = axios.create({
+  baseURL: API_BASE,
+});
+
+export const fetchBooksApi = async ({ search = '', category = 'All' } = {}) => {
+  const res = await api.get('/books', {
+    params: { search, category },
   });
 
-  const data = await response.json();
-  if (!response.ok) {
-    throw new Error(data.message || 'Failed to submit enquiry');
-  }
-  return data;
+  if (Array.isArray(res.data)) return res.data;
+  return res.data?.books || res.data?.data || [];
 };
+
+export const createBookApi = async (bookData, adminId) => {
+  const res = await api.post('/books', bookData, {
+    headers: { 'x-admin-id': adminId },
+  });
+  return res.data;
+};
+
+export const updateBookApi = async (id, bookData, adminId) => {
+  const res = await api.put(`/books/${id}`, bookData, {
+    headers: { 'x-admin-id': adminId },
+  });
+  return res.data;
+};
+
+export const deleteBookApi = async (id, adminId) => {
+  const res = await api.delete(`/books/${id}`, {
+    headers: { 'x-admin-id': adminId },
+  });
+  return res.data;
+};
+
+export const submitEnquiryApi = async (enquiryData) => {
+  const res = await api.post('/enquiries', enquiryData);
+  return res.data;
+};
+
+export default api;

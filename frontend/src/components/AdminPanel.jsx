@@ -1,6 +1,14 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import axios from 'axios';
-import "./AdminPanel.css/"
+import './AdminPanel.css';
+import {
+  authAdminApi,
+  fetchAdminBooksApi,
+  fetchAdminEnquiriesApi,
+  createBookApi,
+  updateBookApi,
+  deleteBookApi,
+  deleteEnquiryApi,
+} from '../services/api';
 
 const emptyBookForm = {
   title: '',
@@ -11,7 +19,7 @@ const emptyBookForm = {
   coverImage: '',
 };
 
-export default function AdminPanel({ apiBase, currentAdmin, onAuthSuccess, onLogout }) {
+export default function AdminPanel({ currentAdmin, onAuthSuccess, onLogout }) {
   const [authMode, setAuthMode] = useState('login'); // 'login' | 'register'
   const [authForm, setAuthForm] = useState({ name: '', email: '', password: '' });
   const [authError, setAuthError] = useState('');
@@ -28,33 +36,19 @@ export default function AdminPanel({ apiBase, currentAdmin, onAuthSuccess, onLog
   const [editForm, setEditForm] = useState(emptyBookForm);
   const [savingEdit, setSavingEdit] = useState(false);
 
-  const buildAdminConfig = useCallback(
-    (extraParams = {}) =>
-      currentAdmin?._id
-        ? {
-            headers: { 'x-admin-id': currentAdmin._id },
-            params: { adminId: currentAdmin._id, ...extraParams },
-          }
-        : {},
-    [currentAdmin?._id]
-  );
+  const adminId = currentAdmin?._id;
 
   const fetchMyData = useCallback(async () => {
-    if (!currentAdmin?._id) return;
+    if (!adminId) return;
     setLoadingData(true);
     try {
-      const config = buildAdminConfig();
-      const [booksRes, enqRes] = await Promise.all([
-        axios.get(`${apiBase}/books`, config),
-        axios.get(`${apiBase}/enquiries`, config),
+      const [booksData, enqData] = await Promise.all([
+        fetchAdminBooksApi(adminId),
+        fetchAdminEnquiriesApi(adminId),
       ]);
 
-      setMyBooks(
-        Array.isArray(booksRes.data) ? booksRes.data : booksRes.data?.books || []
-      );
-      setEnquiries(
-        Array.isArray(enqRes.data) ? enqRes.data : enqRes.data?.enquiries || []
-      );
+      setMyBooks(booksData);
+      setEnquiries(enqData);
     } catch (err) {
       console.error('FETCH ADMIN DATA ERROR:', err);
       setFeedback({
@@ -66,17 +60,17 @@ export default function AdminPanel({ apiBase, currentAdmin, onAuthSuccess, onLog
     } finally {
       setLoadingData(false);
     }
-  }, [apiBase, currentAdmin?._id, buildAdminConfig]);
+  }, [adminId]);
 
   useEffect(() => {
-    if (currentAdmin?._id) {
+    if (adminId) {
       fetchMyData();
     } else {
       setMyBooks([]);
       setEnquiries([]);
       setEditingBookId(null);
     }
-  }, [currentAdmin?._id, fetchMyData]);
+  }, [adminId, fetchMyData]);
 
   const stats = useMemo(() => {
     const totalValue = myBooks.reduce((sum, b) => sum + (Number(b.price) || 0), 0);
@@ -94,14 +88,13 @@ export default function AdminPanel({ apiBase, currentAdmin, onAuthSuccess, onLog
     setAuthError('');
     setAuthLoading(true);
     try {
-      const endpoint = authMode === 'register' ? '/auth/register' : '/auth/login';
       const payload =
         authMode === 'register'
           ? authForm
           : { email: authForm.email, password: authForm.password };
 
-      const res = await axios.post(`${apiBase}${endpoint}`, payload);
-      onAuthSuccess(res.data.admin);
+      const data = await authAdminApi(authMode, payload);
+      onAuthSuccess(data.admin);
       setAuthForm({ name: '', email: '', password: '' });
     } catch (err) {
       setAuthError(err.response?.data?.message || 'Authentication failed.');
@@ -119,7 +112,7 @@ export default function AdminPanel({ apiBase, currentAdmin, onAuthSuccess, onLog
         price: parseFloat(bookForm.price),
         coverImage: bookForm.coverImage?.trim() || undefined,
       };
-      await axios.post(`${apiBase}/books`, payload, buildAdminConfig());
+      await createBookApi(payload, adminId);
       setFeedback({ type: 'success', text: 'Book created under your admin account!' });
       setBookForm(emptyBookForm);
       fetchMyData();
@@ -159,7 +152,7 @@ export default function AdminPanel({ apiBase, currentAdmin, onAuthSuccess, onLog
         price: parseFloat(editForm.price),
         coverImage: editForm.coverImage?.trim() || '',
       };
-      await axios.put(`${apiBase}/books/${bookId}`, payload, buildAdminConfig());
+      await updateBookApi(bookId, payload, adminId);
       setFeedback({ type: 'success', text: 'Book updated successfully!' });
       setEditingBookId(null);
       setEditForm(emptyBookForm);
@@ -177,7 +170,7 @@ export default function AdminPanel({ apiBase, currentAdmin, onAuthSuccess, onLog
   const handleDeleteBook = async (id) => {
     setFeedback({ type: '', text: '' });
     try {
-      await axios.delete(`${apiBase}/books/${id}`, buildAdminConfig());
+      await deleteBookApi(id, adminId);
       if (editingBookId === id) cancelEditingBook();
       setFeedback({ type: 'success', text: 'Book deleted.' });
       fetchMyData();
@@ -192,7 +185,7 @@ export default function AdminPanel({ apiBase, currentAdmin, onAuthSuccess, onLog
   const handleDeleteEnquiry = async (id) => {
     setFeedback({ type: '', text: '' });
     try {
-      await axios.delete(`${apiBase}/enquiries/${id}`, buildAdminConfig());
+      await deleteEnquiryApi(id, adminId);
       setFeedback({ type: 'success', text: 'Enquiry resolved and removed.' });
       fetchMyData();
     } catch (err) {
@@ -292,7 +285,6 @@ export default function AdminPanel({ apiBase, currentAdmin, onAuthSuccess, onLog
 
   return (
     <section className="adm-shell">
-      {/* Top Header */}
       <header className="adm-topbar">
         <div>
           <span className="adm-eyebrow">Admin Dashboard</span>
@@ -342,7 +334,6 @@ export default function AdminPanel({ apiBase, currentAdmin, onAuthSuccess, onLog
         <div className={`adm-alert ${feedback.type}`}>{feedback.text}</div>
       )}
 
-      {/* KPI Row */}
       <div className="adm-kpi-grid">
         <div className="adm-kpi">
           <span className="adm-kpi-label">My Books</span>
@@ -356,7 +347,7 @@ export default function AdminPanel({ apiBase, currentAdmin, onAuthSuccess, onLog
         </div>
         <div className="adm-kpi">
           <span className="adm-kpi-label">Catalog Value</span>
-          <strong className="adm-kpi-value">${stats.totalValue}</strong>
+          <strong className="adm-kpi-value">₹{stats.totalValue}</strong>
           <span className="adm-kpi-sub">Combined list price</span>
         </div>
         <div className="adm-kpi">
@@ -366,7 +357,6 @@ export default function AdminPanel({ apiBase, currentAdmin, onAuthSuccess, onLog
         </div>
       </div>
 
-      {/* Books Section */}
       {(activeTab === 'overview' || activeTab === 'books') && (
         <div className="adm-main-grid">
           <div className="adm-panel">
@@ -409,12 +399,12 @@ export default function AdminPanel({ apiBase, currentAdmin, onAuthSuccess, onLog
               </div>
               <div className="adm-row-2">
                 <div className="adm-field">
-                  <label>Price ($)</label>
+                  <label>Price (₹)</label>
                   <input
                     required
                     type="number"
                     step="0.01"
-                    placeholder="19.99"
+                    placeholder="499.00"
                     value={bookForm.price}
                     onChange={(e) => setBookForm({ ...bookForm, price: e.target.value })}
                   />
@@ -491,7 +481,7 @@ export default function AdminPanel({ apiBase, currentAdmin, onAuthSuccess, onLog
                             required
                             type="number"
                             step="0.01"
-                            placeholder="Price ($)"
+                            placeholder="Price (₹)"
                             value={editForm.price}
                             onChange={(e) => setEditForm({ ...editForm, price: e.target.value })}
                           />
@@ -544,7 +534,7 @@ export default function AdminPanel({ apiBase, currentAdmin, onAuthSuccess, onLog
                           </div>
                         </div>
                         <div className="adm-book-right">
-                          <span className="adm-price">${Number(b.price).toFixed(2)}</span>
+                          <span className="adm-price">₹{Number(b.price).toFixed(2)}</span>
                           <div className="adm-inline-actions">
                             <button
                               type="button"
@@ -572,7 +562,6 @@ export default function AdminPanel({ apiBase, currentAdmin, onAuthSuccess, onLog
         </div>
       )}
 
-      {/* Enquiries Section */}
       {(activeTab === 'overview' || activeTab === 'enquiries') && (
         <div className="adm-panel adm-mt">
           <div className="adm-panel-head">

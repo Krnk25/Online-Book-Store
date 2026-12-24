@@ -1,5 +1,4 @@
-import React, { useState, useEffect } from 'react';
-import axios from 'axios';
+import React, { useState, useEffect, useRef } from 'react';
 import Navbar from './components/Navbar';
 import Hero from './components/Hero';
 import BookCard from './components/BookCard';
@@ -8,17 +7,21 @@ import About from './components/About';
 import ContactForm from './components/ContactForm';
 import AdminPanel from './components/AdminPanel';
 import Footer from './components/Footer';
+import { API_BASE, fetchBooksApi } from './services/api';
 import './App.css';
 
-const API_BASE = 'http://localhost:5000/api';
 const CATEGORIES = ['All', 'Fiction', 'Education', 'Technology', 'Business'];
 
 export default function App() {
   const [role, setRole] = useState('student');
   const [activeTab, setActiveTab] = useState('home');
   const [currentAdmin, setCurrentAdmin] = useState(() => {
-    const saved = localStorage.getItem('bookstore_admin');
-    return saved ? JSON.parse(saved) : null;
+    try {
+      const saved = localStorage.getItem('bookstore_admin');
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
   });
 
   const [books, setBooks] = useState([]);
@@ -29,24 +32,38 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  const fetchBooks = async () => {
+  const catalogRef = useRef(null);
+
+  const loadBooks = async () => {
     setLoading(true);
     setError('');
     try {
-      const res = await axios.get(`${API_BASE}/books`, {
-        params: { search: searchTerm, category: selectedCategory },
+      const data = await fetchBooksApi({
+        search: searchTerm,
+        category: selectedCategory,
       });
-      setBooks(res.data);
-    } catch (err) {
-      setError('Unable to connect to backend server. Make sure backend is running on port 5000.');
+      setBooks(data);
+    } catch {
+      setError(
+        'Unable to connect to backend server. Make sure backend is running on port 5000.'
+      );
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchBooks();
+    loadBooks();
   }, [searchTerm, selectedCategory]);
+
+  const handleTabChange = (tab) => {
+    setActiveTab(tab);
+    if (tab === 'books') {
+      setTimeout(() => {
+        catalogRef.current?.scrollIntoView({ behavior: 'smooth' });
+      }, 50);
+    }
+  };
 
   const handleAuthSuccess = (adminData) => {
     setCurrentAdmin(adminData);
@@ -56,14 +73,14 @@ export default function App() {
   const handleLogout = () => {
     setCurrentAdmin(null);
     localStorage.removeItem('bookstore_admin');
-    fetchBooks();
+    loadBooks();
   };
 
   const handleSwitchRole = (newRole) => {
     setRole(newRole);
     setActiveTab(newRole === 'admin' ? 'admin' : 'home');
     if (newRole === 'student') {
-      fetchBooks();
+      loadBooks();
     }
   };
 
@@ -77,7 +94,7 @@ export default function App() {
     <div className="app-wrapper">
       <Navbar
         activeTab={activeTab}
-        setActiveTab={setActiveTab}
+        setActiveTab={handleTabChange}
         role={role}
         onSwitchRole={handleSwitchRole}
       />
@@ -97,14 +114,17 @@ export default function App() {
                 <Hero
                   searchTerm={searchTerm}
                   setSearchTerm={setSearchTerm}
-                  onSearch={() => setActiveTab('books')}
+                  onSearch={() => handleTabChange('books')}
                 />
 
                 <div className="filter-bar">
                   {CATEGORIES.map((cat) => (
                     <button
                       key={cat}
-                      className={`filter-btn ${selectedCategory === cat ? 'active' : ''}`}
+                      type="button"
+                      className={`filter-btn ${
+                        selectedCategory === cat ? 'active' : ''
+                      }`}
                       onClick={() => setSelectedCategory(cat)}
                     >
                       {cat}
@@ -112,10 +132,12 @@ export default function App() {
                   ))}
                 </div>
 
-                <section className="catalog-section">
+                <section ref={catalogRef} className="catalog-section">
                   <div className="catalog-header">
                     <h2>Featured Book Catalog</h2>
-                    <span className="catalog-count">Showing {books.length} Books</span>
+                    <span className="catalog-count">
+                      Showing {books.length} Books
+                    </span>
                   </div>
 
                   {error && <div className="alert error">{error}</div>}
@@ -123,7 +145,8 @@ export default function App() {
                     <p className="status-msg">Loading books...</p>
                   ) : books.length === 0 ? (
                     <p className="status-msg">
-                      No books available yet. Admin can create books from Admin Login.
+                      No books available yet. Admin can create books from Admin
+                      Login.
                     </p>
                   ) : (
                     <div className="books-grid">
@@ -144,7 +167,10 @@ export default function App() {
             {activeTab === 'about' && <About />}
 
             {activeTab === 'contact' && (
-              <ContactForm enquireTarget={enquireTarget} apiBase={API_BASE} />
+              <ContactForm
+                enquireTarget={enquireTarget}
+                apiBase={API_BASE}
+              />
             )}
           </>
         )}
